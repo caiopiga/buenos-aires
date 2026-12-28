@@ -167,6 +167,24 @@
       #loginScreen { overflow-y: auto; }
       #toastContainer { left: 12px; right: 12px; }
     }
+
+    /* Letras e botões maiores no celular */
+    @media (max-width: 1023px) {
+      html { font-size: 18px; }
+      .text-\[10px\], .text-\[11px\] { font-size: 14px !important; line-height: 1.4 !important; }
+      .text-xs { font-size: 16px !important; line-height: 1.45 !important; }
+      .text-sm { font-size: 17px !important; line-height: 1.45 !important; }
+      header h1 { font-size: 19px !important; }
+      header p, header #progressText { font-size: 14px !important; }
+      #tabBar button { font-size: 14px; min-height: 68px; }
+      #tabBar svg { width: 27px; height: 27px; }
+      input:not([type="checkbox"]), select, textarea { font-size: 17px !important; }
+      .status-btn, #btnFilterPriority, #categoryFilters button, #btnLogout:not(.hidden) { min-height: 46px; }
+      #detailPanel { max-height: 70% !important; }
+      #detailPanel a, #detailPanel button { min-height: 48px; }
+      #btnGoToHotel, #btnLocateMe { width: 56px; height: 56px; }
+      #btnGoToHotel svg, #btnLocateMe svg { width: 26px; height: 26px; }
+    }
   </style>
 </head>
 <body class="flex flex-col h-screen w-screen overflow-hidden text-slate-800">
