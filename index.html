@@ -990,6 +990,30 @@
       return `<span data-walk="${key}">${walkText(key)}</span>`;
     }
 
+    async function getJson(url) {
+      const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    }
+
+    // Tenta o OSRM; se falhar, usa o Valhalla como reserva. Retorna metros.
+    async function routeDistances(origin, targets) {
+      try {
+        const coords = [origin, ...targets].map((c) => c.split(',').reverse().join(',')).join(';');
+        const data = await getJson(`https://routing.openstreetmap.de/routed-foot/table/v1/foot/${coords}?sources=0&annotations=distance`);
+        return data.distances[0].slice(1);
+      } catch (err) {
+        console.warn('OSRM indisponível, tentando Valhalla:', err);
+        const point = (c) => {
+          const [lat, lon] = c.split(',').map(Number);
+          return { lat, lon };
+        };
+        const query = { sources: [point(origin)], targets: targets.map(point), costing: 'pedestrian', units: 'kilometers' };
+        const data = await getJson(`https://valhalla1.openstreetmap.de/sources_to_targets?json=${encodeURIComponent(JSON.stringify(query))}`);
+        return data.sources_to_targets[0].map((t) => (t.distance == null ? null : t.distance * 1000));
+      }
+    }
+
     // Uma consulta por vez (o servidor público aceita no máximo 1 por segundo)
     async function fetchWalkDistances() {
       walkTimer = null;
@@ -1002,12 +1026,9 @@
         .map((c) => c.split(',').reverse().join(','))
         .join(';');
       try {
-        const res = await fetch(`https://routing.openstreetmap.de/routed-foot/table/v1/foot/${coords}?sources=0&annotations=distance`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
+        const meters = await routeDistances(origin, keys.map((k) => k.split('|')[1]));
         keys.forEach((k, i) => {
-          const meters = data.distances?.[0]?.[i + 1];
-          if (meters != null) walkCache.set(k, meters);
+          if (meters[i] != null) walkCache.set(k, meters[i]);
         });
         document.querySelectorAll('[data-walk]').forEach((el) => {
           el.textContent = walkText(el.dataset.walk);
@@ -1527,6 +1548,14 @@
                   <i data-lucide="bed-double" class="w-3.5 h-3.5"></i>
                   A ${distToHotel} do ${escapeHtml(state.hotel.name)}
                 </div>`
+              : ''
+          }
+
+          ${
+            state.hotel && state.hotel.address
+              ? `<a href="https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(state.hotel.address)}&destination=${encodeURIComponent(place.address)}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1.5 text-xs font-semibold text-indigo-600 underline">
+                  <i data-lucide="route" class="w-4 h-4"></i> Ver rota do hotel no Google Maps
+                </a>`
               : ''
           }
 
