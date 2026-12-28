@@ -229,8 +229,7 @@
         <i data-lucide="plus" class="w-4 h-4"></i>
         <span>Adicionar</span>
       </button>
-
-      
+     
       <button
         id="btnToggleSidebar"
         class="lg:hidden inline-flex items-center justify-center p-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 transition"
@@ -744,7 +743,6 @@
       },
     ];
 
-
     // =========================================================================
     // 2. ARMAZENAMENTO COMPARTILHADO - FIRESTORE
     // =========================================================================
@@ -861,7 +859,7 @@
         });
       }
     };
-
+    
     // =========================================================================
     // 3. ESTADO GLOBAL & MAPA
     // =========================================================================
@@ -1924,118 +1922,222 @@
     // 10. BOOTSTRAP
     // =========================================================================
    // =========================================================================
-// 10. LOGIN E AUTENTICAÇÃO FIREBASE
-// =========================================================================
 
-// Somente estes dois usuários podem acessar o planejador.
-const AUTHORIZED_UIDS = [
-  'ZQO1qB1MHjNDrX3iqgorMHAUMQV2',
-  'svt6AgTx3DNlgpxE3AKXpr1h1GZ2'
-];
+    // =========================================================================
+    // 10. LOGIN, AUTENTICAÇÃO E SINCRONIZAÇÃO FIREBASE
+    // =========================================================================
 
-let plannerInitialized = false;
+    const AUTHORIZED_UIDS = [
+      'ZQO1qB1MHjNDrX3iqgorMHAUMQV2',
+      'svt6AgTx3DNlgpxE3AKXpr1h1GZ2'
+    ];
 
-// Elementos da tela de login
-const loginScreen = document.getElementById('loginScreen');
-const loginForm = document.getElementById('loginForm');
-const loginError = document.getElementById('loginError');
-const loginButton = document.getElementById('btnLogin');
-const logoutButton = document.getElementById('btnLogout');
+    let plannerInitialized = false;
+    let interfaceInitialized = false;
 
-// Traduz erros comuns do Firebase
-function translateLoginError(errorCode) {
-  const messages = {
-    'auth/invalid-email': 'O endereço de e-mail é inválido.',
-    'auth/invalid-credential': 'E-mail ou senha incorretos.',
-    'auth/user-disabled': 'Esta conta está desativada.',
-    'auth/too-many-requests': 'Muitas tentativas. Aguarde um pouco.',
-    'auth/network-request-failed': 'Verifique sua conexão com a internet.',
-    'auth/unauthorized-domain': 'Este domínio ainda não foi autorizado no Firebase.'
-  };
+    let unsubscribePlaces = null;
+    let unsubscribeHotel = null;
 
-  return messages[errorCode] || 'Não foi possível entrar. Verifique seus dados.';
-}
+    const loginScreen = document.getElementById('loginScreen');
+    const loginForm = document.getElementById('loginForm');
+    const loginError = document.getElementById('loginError');
+    const loginButton = document.getElementById('btnLogin');
+    const logoutButton = document.getElementById('btnLogout');
 
-// Realizar login
-loginForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
+    function translateLoginError(errorCode) {
+      const messages = {
+        'auth/invalid-email': 'O endereço de e-mail é inválido.',
+        'auth/invalid-credential': 'E-mail ou senha incorretos.',
+        'auth/user-disabled': 'Esta conta está desativada.',
+        'auth/too-many-requests': 'Muitas tentativas. Aguarde um pouco.',
+        'auth/network-request-failed': 'Verifique sua conexão com a internet.',
+        'auth/unauthorized-domain': 'Este domínio ainda não foi autorizado no Firebase.'
+      };
 
-  loginError.classList.add('hidden');
-  loginButton.disabled = true;
-  loginButton.textContent = 'Entrando...';
+      return messages[errorCode] || 'Não foi possível entrar. Verifique seus dados.';
+    }
 
-  const email = document.getElementById('loginEmail').value.trim();
-  const password = document.getElementById('loginPassword').value;
+    // =========================================================================
+    // LOGIN
+    // =========================================================================
 
-  try {
-    await auth.signInWithEmailAndPassword(email, password);
-  } catch (error) {
-    console.error('Erro no login:', error);
+    loginForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
 
-    loginError.textContent = translateLoginError(error.code);
-    loginError.classList.remove('hidden');
-  } finally {
-    loginButton.disabled = false;
-    loginButton.textContent = 'Entrar no planejador';
-  }
-});
+      loginError.classList.add('hidden');
+      loginButton.disabled = true;
+      loginButton.textContent = 'Entrando...';
 
-// Sair da conta
-logoutButton.addEventListener('click', async () => {
-  await auth.signOut();
-});
+      const email = document.getElementById('loginEmail').value.trim();
+      const password = document.getElementById('loginPassword').value;
 
-// Verificar a autenticação sempre que a página for aberta
-auth.onAuthStateChanged(async (user) => {
+      try {
+        await auth.signInWithEmailAndPassword(email, password);
+      } catch (error) {
+        console.error('Erro no login:', error);
 
-  if (!user) {
-    loginScreen.classList.remove('hidden');
-    logoutButton.classList.add('hidden');
-    return;
-  }
+        loginError.textContent = translateLoginError(error.code);
+        loginError.classList.remove('hidden');
+      } finally {
+        loginButton.disabled = false;
+        loginButton.textContent = 'Entrar no planejador';
+      }
+    });
 
-  // Bloquear qualquer usuário diferente dos dois autorizados
-  if (!AUTHORIZED_UIDS.includes(user.uid)) {
-    await auth.signOut();
+    // =========================================================================
+    // LOGOUT
+    // =========================================================================
 
-    loginError.textContent = 'Esta conta não tem autorização para acessar o planejador.';
-    loginError.classList.remove('hidden');
+    logoutButton.addEventListener('click', async () => {
+      try {
+        await auth.signOut();
+      } catch (error) {
+        console.error('Erro ao sair:', error);
+        showToast('Não foi possível sair da conta.', 'error');
+      }
+    });
 
-    return;
-  }
+    // =========================================================================
+    // ENCERRAR SINCRONIZAÇÃO
+    // =========================================================================
 
-  // Usuário autorizado
-  loginScreen.classList.add('hidden');
-  logoutButton.classList.remove('hidden');
+    function stopFirestoreListeners() {
+      if (unsubscribePlaces) {
+        unsubscribePlaces();
+        unsubscribePlaces = null;
+      }
 
-  // Inicializar o planejador apenas uma vez
-  if (plannerInitialized) return;
+      if (unsubscribeHotel) {
+        unsubscribeHotel();
+        unsubscribeHotel = null;
+      }
 
-  plannerInitialized = true;
+      plannerInitialized = false;
+    }
 
-  try {
-    initMap();
-    populateCategorySelect();
-    bindEvents();
+    // =========================================================================
+    // INICIALIZAR PLANEJADOR E FIRESTORE
+    // =========================================================================
 
-    state.hotel = await StorageService.getHotel();
-    state.places = await StorageService.getPlaces();
+    async function initializePlanner(user) {
+      try {
+        loginError.classList.add('hidden');
 
-    renderAll();
-    lucide.createIcons();
+        // Inicializa a interface somente uma vez.
+        if (!interfaceInitialized) {
+          initMap();
+          populateCategorySelect();
+          bindEvents();
 
-    console.log('Usuário autenticado:', user.uid);
+          interfaceInitialized = true;
+        }
 
-  } catch (error) {
-    console.error('Erro ao iniciar planejador:', error);
-    plannerInitialized = false;
-    loginScreen.classList.remove('hidden');
+        // Cria os dados de exemplo somente se o banco ainda estiver vazio.
+        await StorageService.initialize();
 
-    loginError.textContent = 'Erro ao carregar o planejador. Atualize a página e tente novamente.';
-    loginError.classList.remove('hidden');
-  }
+        // Confirma que o usuário continua autenticado.
+        if (!auth.currentUser || auth.currentUser.uid !== user.uid) {
+          return;
+        }
 
-});
+        // Busca os dados iniciais do banco.
+        state.hotel = await StorageService.getHotel();
+        state.places = await StorageService.getPlaces();
+
+        renderAll();
+        lucide.createIcons();
+
+        // Confirma novamente a autenticação antes de iniciar os ouvintes.
+        if (!auth.currentUser || auth.currentUser.uid !== user.uid) {
+          return;
+        }
+
+        // Evita duplicar ouvintes.
+        stopFirestoreListeners();
+
+        // Escuta alterações nos lugares em tempo real.
+        unsubscribePlaces = StorageService.listenPlaces((places) => {
+          state.places = places;
+
+          renderAll();
+
+          if (state.selectedPlaceId) {
+            const selected = state.places.find(
+              (place) => place.id === state.selectedPlaceId
+            );
+
+            if (selected) {
+              selectPlace(selected.id);
+            } else {
+              state.selectedPlaceId = null;
+              document.getElementById('detailPanel').classList.add('hidden');
+            }
+          }
+        });
+
+        // Escuta alterações no hotel em tempo real.
+        unsubscribeHotel = StorageService.listenHotel((hotel) => {
+          state.hotel = hotel;
+          renderAll();
+        });
+
+        plannerInitialized = true;
+
+        console.log('Planejador conectado ao Firestore!');
+        console.log('Usuário autenticado:', user.uid);
+
+        showToast('Planejador sincronizado com sucesso!', 'success');
+
+      } catch (error) {
+        console.error('Erro ao inicializar planejador:', error);
+
+        stopFirestoreListeners();
+
+        loginError.textContent =
+          'Erro ao carregar os dados. Verifique sua conexão e as regras do Firestore.';
+
+        loginError.classList.remove('hidden');
+
+        loginScreen.classList.remove('hidden');
+      }
+    }
+
+    // =========================================================================
+    // MONITORAR AUTENTICAÇÃO
+    // =========================================================================
+
+    auth.onAuthStateChanged(async (user) => {
+
+      if (!user) {
+        stopFirestoreListeners();
+
+        loginScreen.classList.remove('hidden');
+        logoutButton.classList.add('hidden');
+
+        return;
+      }
+
+      // Bloqueia contas diferentes das duas autorizadas.
+      if (!AUTHORIZED_UIDS.includes(user.uid)) {
+        await auth.signOut();
+
+        loginError.textContent =
+          'Esta conta não tem autorização para acessar o planejador.';
+
+        loginError.classList.remove('hidden');
+
+        return;
+      }
+
+      loginScreen.classList.add('hidden');
+      logoutButton.classList.remove('hidden');
+
+      if (plannerInitialized) return;
+
+      await initializePlanner(user);
+
+    });
+
   </script>
 </body>
 </html>
