@@ -250,7 +250,7 @@
       </form>
 
       <p class="text-center text-[11px] text-slate-400 mt-6">
-        
+        Acesso exclusivo para nós dois ❤️
       </p>
 
     </div>
@@ -969,6 +969,58 @@
       return `${km.toFixed(1).replace('.', ',')} km`;
     }
 
+    // ----- Distância a pé pelas ruas (OSRM / OpenStreetMap) -----
+    const walkCache = new Map();   // "lat,lng|lat,lng" -> metros
+    const walkPending = new Set();
+    let walkTimer = null;
+    let walkBusy = false;
+
+    function walkText(key) {
+      if (walkCache.has(key)) return `${formatDistance(walkCache.get(key) / 1000)} a pé`;
+      const [a, b] = key.split('|').map((c) => c.split(',').map(Number));
+      return `≈ ${formatDistance(haversineDistanceKm(a[0], a[1], b[0], b[1]))} em linha reta`;
+    }
+
+    function walkSpan(lat1, lng1, lat2, lng2) {
+      const key = `${lat1},${lng1}|${lat2},${lng2}`;
+      if (!walkCache.has(key)) {
+        walkPending.add(key);
+        if (!walkTimer && !walkBusy) walkTimer = setTimeout(fetchWalkDistances, 200);
+      }
+      return `<span data-walk="${key}">${walkText(key)}</span>`;
+    }
+
+    // Uma consulta por vez (o servidor público aceita no máximo 1 por segundo)
+    async function fetchWalkDistances() {
+      walkTimer = null;
+      if (walkBusy || walkPending.size === 0) return;
+      walkBusy = true;
+      const origin = walkPending.values().next().value.split('|')[0];
+      const keys = [...walkPending].filter((k) => k.startsWith(`${origin}|`)).slice(0, 50);
+      keys.forEach((k) => walkPending.delete(k));
+      const coords = [origin, ...keys.map((k) => k.split('|')[1])]
+        .map((c) => c.split(',').reverse().join(','))
+        .join(';');
+      try {
+        const res = await fetch(`https://routing.openstreetmap.de/routed-foot/table/v1/foot/${coords}?sources=0&annotations=distance`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        keys.forEach((k, i) => {
+          const meters = data.distances?.[0]?.[i + 1];
+          if (meters != null) walkCache.set(k, meters);
+        });
+        document.querySelectorAll('[data-walk]').forEach((el) => {
+          el.textContent = walkText(el.dataset.walk);
+        });
+      } catch (err) {
+        console.warn('Sem rota a pé, mantendo linha reta:', err);
+      }
+      setTimeout(() => {
+        walkBusy = false;
+        fetchWalkDistances();
+      }, 1100);
+    }
+
     function escapeHtml(str) {
       if (!str) return '';
       return String(str)
@@ -1179,7 +1231,7 @@
 
       // Esri World Street Map: visual limpo, moderno e gratuito (sem API key)
       L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-        attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS, Intermap, iPC, NRCAN, Esri Japan, METI, Esri China (Hong Kong), Esri (Thailand), TomTom, 2012',
+        attribution: 'Rotas: OSRM, &copy; OpenStreetMap | Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS, Intermap, iPC, NRCAN, Esri Japan, METI, Esri China (Hong Kong), Esri (Thailand), TomTom, 2012',
         maxZoom: 19,
       }).addTo(map);
     }
@@ -1327,10 +1379,10 @@
           const cat = CATEGORIES[p.category] || { color: '#475569', icon: 'map-pin' };
           const distHotel =
             state.hotel && state.hotel.lat != null
-              ? formatDistance(haversineDistanceKm(p.lat, p.lng, state.hotel.lat, state.hotel.lng))
+              ? walkSpan(p.lat, p.lng, state.hotel.lat, state.hotel.lng)
               : null;
           const distGps = state.userLocation
-            ? formatDistance(haversineDistanceKm(p.lat, p.lng, state.userLocation.lat, state.userLocation.lng))
+            ? walkSpan(p.lat, p.lng, state.userLocation.lat, state.userLocation.lng)
             : null;
           const isSelected = state.selectedPlaceId === p.id;
 
@@ -1415,7 +1467,7 @@
 
       const distToHotel =
         state.hotel && state.hotel.lat != null
-          ? formatDistance(haversineDistanceKm(place.lat, place.lng, state.hotel.lat, state.hotel.lng))
+          ? walkSpan(place.lat, place.lng, state.hotel.lat, state.hotel.lng)
           : null;
 
       const nearby = state.places
@@ -1561,7 +1613,7 @@
                           class="nearby-btn w-full flex items-center justify-between text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-100 transition text-xs"
                         >
                           <span class="font-medium text-slate-700 truncate">${escapeHtml(n.name)}</span>
-                          <span class="text-[11px] font-bold text-indigo-600 shrink-0 ml-2">${formatDistance(n.distKm)}</span>
+                          <span class="text-[11px] font-bold text-indigo-600 shrink-0 ml-2">${walkSpan(place.lat, place.lng, n.lat, n.lng)}</span>
                         </button>
                       `
                       )
@@ -1671,17 +1723,17 @@
 
       const parts = [];
       if (state.hotel && state.hotel.lat != null) {
-        const dHotel = formatDistance(haversineDistanceKm(lat, lng, state.hotel.lat, state.hotel.lng));
+        const dHotel = walkSpan(lat, lng, state.hotel.lat, state.hotel.lng);
         parts.push(`Você está a <strong>${dHotel}</strong> do Hotel`);
       }
 
       const closest = state.places
         .filter((p) => p.lat != null && p.lng != null)
-        .map((p) => ({ name: p.name, dist: haversineDistanceKm(lat, lng, p.lat, p.lng) }))
+        .map((p) => ({ name: p.name, lat: p.lat, lng: p.lng, dist: haversineDistanceKm(lat, lng, p.lat, p.lng) }))
         .sort((a, b) => a.dist - b.dist)[0];
 
       if (closest) {
-        parts.push(`e a <strong>${formatDistance(closest.dist)}</strong> de <strong>${escapeHtml(closest.name)}</strong>`);
+        parts.push(`e a <strong>${walkSpan(lat, lng, closest.lat, closest.lng)}</strong> de <strong>${escapeHtml(closest.name)}</strong>`);
       }
 
       document.getElementById('gpsBannerText').innerHTML = parts.join(' ') + '.';
