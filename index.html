@@ -410,6 +410,7 @@
       <!-- Barra do percurso em exibição -->
       <div id="routeBanner" class="hidden absolute top-3 left-3 right-20 sm:right-auto sm:left-14 z-10 bg-white border border-slate-200 rounded-2xl shadow-lg p-2.5">
         <p id="routeBannerText" class="text-xs font-extrabold text-slate-900"></p>
+        <p class="text-[11px] text-slate-500">Pinos menores: lugares fora da rota</p>
         <div class="flex gap-4 mt-1">
           <button id="btnRouteBack" class="text-xs font-bold text-indigo-600 py-1">Ver paradas</button>
           <button id="btnRouteClose" class="text-xs font-bold text-slate-500 py-1">Fechar percurso</button>
@@ -712,9 +713,15 @@
       'Hambúrguer': { color: '#f97316', icon: 'hamburger' },
       'Cafeterias': { color: '#92400e', icon: 'coffee' },
       'Sorveterias': { color: '#0d9488', icon: 'ice-cream-cone' },
-      'Aeroporto': { color: '#334155', icon: 'plane' },
       'Comprar Vinhos': { color: '#9f1239', icon: 'grape' },
     };
+
+    // O aeroporto é um ponto fixo, como o hotel: não entra nos filtros, na lista nem no contador
+    const AIRPORT = 'Aeroporto';
+    const categoryOf = (name) => (name === AIRPORT
+      ? { color: '#334155', icon: 'plane' }
+      : CATEGORIES[name] || { color: '#475569', icon: 'map-pin' });
+    const isAirport = (place) => place.category === AIRPORT;
 
     const BA_CENTER = [-34.6037, -58.3816]; // Obelisco
 
@@ -1355,12 +1362,12 @@
       }).addTo(map);
     }
 
-    function createPinIcon(category, visited, priority = false) {
-      const cat = CATEGORIES[category] || { color: '#475569', icon: 'map-pin' };
+    function createPinIcon(category, visited, priority = false, small = false) {
+      const cat = categoryOf(category);
       const iconName = visited ? 'check' : cat.icon;
       const starBadge = priority ? `<span class="pin-star-badge" title="Prioridade">★</span>` : '';
       const html = `
-        <div class="custom-pin ${visited ? 'visited' : ''}" style="background:${cat.color}">
+        <div class="custom-pin ${visited ? 'visited' : ''}" style="background:${cat.color}${small ? ';width:28px;height:28px;border-width:2px;opacity:.85' : ''}">
           <i data-lucide="${iconName}" style="width:16px;height:16px;"></i>
           ${starBadge}
         </div>
@@ -1368,8 +1375,8 @@
       return L.divIcon({
         html,
         className: '',
-        iconSize: [34, 34],
-        iconAnchor: [17, 17],
+        iconSize: small ? [28, 28] : [34, 34],
+        iconAnchor: small ? [14, 14] : [17, 17],
       });
     }
 
@@ -1398,11 +1405,12 @@
     }
 
     function renderProgress() {
-      const total = state.places.length;
-      const visited = state.places.filter((p) => p.visited).length;
+      const spots = state.places.filter((p) => !isAirport(p));
+      const total = spots.length;
+      const visited = spots.filter((p) => p.visited).length;
       document.getElementById('progressText').textContent = `${visited}/${total} visitados`;
 
-      const priorityCount = state.places.filter((p) => p.priority).length;
+      const priorityCount = spots.filter((p) => p.priority).length;
       const countEl = document.getElementById('priorityCountText');
       countEl.textContent = priorityCount > 0 ? `${priorityCount}` : '';
 
@@ -1468,14 +1476,33 @@
       Object.values(placeMarkers).forEach((m) => map.removeLayer(m));
       placeMarkers = {};
 
-      const filtered = rt.viewId ? [] : getFilteredPlaces();
+      // Com um percurso na tela, mostra todos os lugares fora da rota em pinos menores
+      const route = rt.viewId ? rt.list.find((r) => r.id === rt.viewId) : null;
+      const onRoute = new Set(route ? [route.startType, ...route.stops.map((s) => s.placeId)] : []);
+      const filtered = route
+        ? state.places.filter((p) => !isAirport(p) && !onRoute.has(p.id))
+        : getFilteredPlaces();
       filtered.forEach((place) => {
         if (place.lat == null || place.lng == null) return;
         const marker = L.marker([place.lat, place.lng], {
-          icon: createPinIcon(place.category, place.visited, place.priority),
+          icon: createPinIcon(place.category, place.visited, place.priority, Boolean(route)),
+          title: place.name,
+          zIndexOffset: route ? -500 : 0,
         }).addTo(map);
         marker.on('click', () => selectPlace(place.id));
         placeMarkers[place.id] = marker;
+      });
+      // O pino do aeroporto aparece sempre, independentemente dos filtros
+      state.places.filter((p) => isAirport(p) && p.lat != null).forEach((place) => {
+        const icon = L.divIcon({
+          html: '<div class="hotel-pin" style="background:#334155;color:#fff;box-shadow:0 6px 18px rgba(15,23,42,.4)"><i data-lucide="plane" style="width:20px;height:20px;"></i></div>',
+          className: '',
+          iconSize: [42, 42],
+          iconAnchor: [21, 21],
+        });
+        placeMarkers[place.id] = L.marker([place.lat, place.lng], { icon, zIndexOffset: 800, title: place.name })
+          .addTo(map)
+          .on('click', () => selectPlace(place.id));
       });
       lucide.createIcons();
     }
@@ -1495,7 +1522,7 @@
 
       container.innerHTML = filtered
         .map((p) => {
-          const cat = CATEGORIES[p.category] || { color: '#475569', icon: 'map-pin' };
+          const cat = categoryOf(p.category);
           const distHotel =
             state.hotel && state.hotel.lat != null
               ? walkSpan(state.hotel.lat, state.hotel.lng, p.lat, p.lng)
@@ -1587,15 +1614,15 @@
       }
 
       const panel = document.getElementById('detailPanel');
-      const cat = CATEGORIES[place.category] || { color: '#475569', icon: 'map-pin' };
+      const cat = categoryOf(place.category);
 
       const distToHotel =
-        state.hotel && state.hotel.lat != null
+        !isAirport(place) && state.hotel && state.hotel.lat != null
           ? walkSpan(state.hotel.lat, state.hotel.lng, place.lat, place.lng)
           : null;
 
       const nearby = state.places
-        .filter((p) => p.id !== place.id && p.lat != null && p.lng != null)
+        .filter((p) => !isAirport(place) && !isAirport(p) && p.id !== place.id && p.lat != null && p.lng != null)
         .map((p) => ({
           ...p,
           distKm: haversineDistanceKm(place.lat, place.lng, p.lat, p.lng),
@@ -1617,7 +1644,6 @@
               <div class="min-w-0">
                 <h3 class="text-sm font-extrabold text-slate-900 leading-tight flex items-center gap-1.5">
                   <span>${escapeHtml(place.name)}</span>
-                  ${place.priority ? '<span class="text-amber-500" title="Prioridade de visita">★</span>' : ''}
                 </h3>
                 <p class="text-[11px] font-semibold text-slate-500">${escapeHtml(place.category)}</p>
               </div>
@@ -1632,7 +1658,7 @@
                     : 'bg-white border-slate-200 text-slate-400 hover:text-amber-500 hover:bg-amber-50'
                 }"
               >
-                <i data-lucide="star" class="w-4 h-4"></i>
+                <i data-lucide="star" class="w-4 h-4 ${place.priority ? 'fill-current' : ''}"></i>
               </button>
               <button id="btnCloseDetail" class="p-1 rounded-lg hover:bg-slate-100 text-slate-400">
                 <i data-lucide="x" class="w-4 h-4"></i>
@@ -1761,6 +1787,11 @@
 
       panel.classList.remove('hidden');
       bindRouteTags(panel);
+      // Aeroporto não tem check-in nem prioridade
+      if (isAirport(place)) {
+        document.getElementById('btnTogglePriority').classList.add('hidden');
+        document.getElementById('btnToggleVisited').parentElement.classList.add('hidden');
+      }
 
       document.getElementById('btnCloseDetail').onclick = () => {
         panel.classList.add('hidden');
@@ -1863,7 +1894,7 @@
       }
 
       const closest = state.places
-        .filter((p) => p.lat != null && p.lng != null)
+        .filter((p) => !isAirport(p) && p.lat != null && p.lng != null)
         .map((p) => ({ name: p.name, lat: p.lat, lng: p.lng, dist: haversineDistanceKm(lat, lng, p.lat, p.lng) }))
         .sort((a, b) => a.dist - b.dist)[0];
 
@@ -1880,7 +1911,7 @@
     // =========================================================================
     function populateCategorySelect() {
       const select = document.getElementById('placeCategory');
-      select.innerHTML = Object.keys(CATEGORIES)
+      select.innerHTML = [...Object.keys(CATEGORIES), AIRPORT]
         .map((cat) => `<option value="${cat}">${cat}</option>`)
         .join('');
     }
@@ -2696,7 +2727,7 @@
       const last = d.stops.length ? placeById(d.stops[d.stops.length - 1].placeId) : startPoint(d);
       const dist = (p) => (last ? haversineDistanceKm(last.lat, last.lng, p.lat, p.lng) : 0);
       const items = state.places
-        .filter((p) => p.lat != null && p.id !== d.startType && !d.stops.some((s) => s.placeId === p.id))
+        .filter((p) => !isAirport(p) && p.lat != null && p.id !== d.startType && !d.stops.some((s) => s.placeId === p.id))
         .filter((p) => `${p.name} ${p.category}`.toLowerCase().includes(q))
         .filter((p) => !f.categories.size || f.categories.has(p.category))
         .filter((p) => !f.priority || p.priority)
@@ -2752,6 +2783,7 @@
       const points = routePoints(route);
       const path = await streetRoute(points);
       if (rt.viewId !== route.id) return;
+      renderPlaceMarkers();
       if (rt.layer) map.removeLayer(rt.layer);
       rt.layer = L.layerGroup().addTo(map);
       if (points.length > 1) {
