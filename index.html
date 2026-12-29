@@ -2444,7 +2444,8 @@
           <p class="text-xs font-bold text-slate-700">${done} de ${stops.length} paradas feitas. Toque no número para marcar.</p>
           <ol class="space-y-2">${items}</ol>
           ${route.finished
-            ? '<p class="text-xs font-bold text-emerald-700 text-center">Roteiro finalizado 🎉</p>'
+            ? `<p class="text-xs font-bold text-emerald-700 text-center">Roteiro finalizado 🎉</p>
+               <button id="btnReopenRoute" class="${BTN} w-full bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100"><i data-lucide="rotate-ccw" class="w-4 h-4"></i>Reabrir roteiro</button>`
             : `<button id="btnFinishRoute" class="${BTN} w-full bg-emerald-600 text-white hover:bg-emerald-700"><i data-lucide="flag" class="w-4 h-4"></i>Finalizar roteiro</button>`}
           <div class="grid grid-cols-2 gap-2">
             <button id="btnEditRoute" class="${BTN} bg-slate-100 text-slate-700">Editar</button>
@@ -2453,6 +2454,7 @@
 
         $('btnViewRoute').onclick = () => viewRoute(route.id);
         if ($('btnFinishRoute')) $('btnFinishRoute').onclick = () => finishRoute(route);
+        if ($('btnReopenRoute')) $('btnReopenRoute').onclick = () => reopenRoute(route);
         $('btnEditRoute').onclick = () => editRoute(route);
         $('btnDeleteRoute').onclick = () => {
           if (!confirm(`Excluir o roteiro "${route.name}"? Os lugares continuam salvos.`)) return;
@@ -2486,13 +2488,42 @@
       if (!confirm(`Finalizar "${route.name}"? ${stops.length} lugar(es) serão marcados como visitados.`)) return;
       const batch = db.batch();
       stops.forEach((s) => batch.update(PLACES_REF.doc(s.placeId), { visited: true }));
-      batch.set(SETTINGS_REF.doc(route.id), { ...route, finished: true, stops: route.stops.map((s) => ({ ...s, done: true })) });
+      // Guarda como estava antes, para o "Reabrir" conseguir desfazer
+      const beforeFinish = {
+        marked: stops.filter((s) => !placeById(s.placeId).visited).map((s) => s.placeId),
+        done: stops.filter((s) => s.done).map((s) => s.placeId),
+      };
+      batch.set(SETTINGS_REF.doc(route.id), { ...route, beforeFinish, finished: true, stops: route.stops.map((s) => ({ ...s, done: true })) });
       try {
         await batch.commit();
         showToast('Roteiro finalizado! Lugares marcados como visitados.', 'success');
       } catch (err) {
         console.error(err);
         showToast('Não foi possível finalizar o roteiro.', 'error');
+      }
+    }
+
+    async function reopenRoute(route) {
+      // Continua visitado o que já era antes ou o que faz parte de outro roteiro finalizado
+      const elsewhere = (id) => rt.list.some((r) => r.id !== route.id && r.finished && r.stops.some((s) => s.placeId === id));
+      const marked = route.beforeFinish ? route.beforeFinish.marked : route.stops.map((s) => s.placeId);
+      const unmark = marked.filter((id) => placeById(id) && !elsewhere(id));
+      if (!confirm(`Reabrir "${route.name}"? ${unmark.length} lugar(es) voltarão para pendentes.`)) return;
+
+      const { beforeFinish, ...data } = route;
+      const batch = db.batch();
+      unmark.forEach((id) => batch.update(PLACES_REF.doc(id), { visited: false }));
+      batch.set(SETTINGS_REF.doc(route.id), {
+        ...data,
+        finished: false,
+        stops: route.stops.map((s) => ({ ...s, done: Boolean(beforeFinish && beforeFinish.done.includes(s.placeId)) })),
+      });
+      try {
+        await batch.commit();
+        showToast('Roteiro reaberto.', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('Não foi possível reabrir o roteiro.', 'error');
       }
     }
 
