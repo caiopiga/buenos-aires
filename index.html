@@ -18,7 +18,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
   <!-- Lucide Icons -->
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://unpkg.com/lucide@1.89.0"></script>
 
   <style>
     * { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
@@ -679,7 +679,9 @@
       'Pontos Turísticos': { color: '#0ea5e9', icon: 'landmark' },
       'Garimpo de Vinil': { color: '#8b5cf6', icon: 'disc-3' },
       'Bares': { color: '#f59e0b', icon: 'wine' },
-      'Hambúrguer': { color: '#f97316', icon: 'sandwich' },
+      'Hambúrguer': { color: '#f97316', icon: 'hamburger' },
+      'Cafeterias': { color: '#92400e', icon: 'coffee' },
+      'Sorveterias': { color: '#0d9488', icon: 'ice-cream-cone' },
       'Comprar Vinhos': { color: '#9f1239', icon: 'grape' },
     };
 
@@ -1048,6 +1050,21 @@
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
+    }
+
+    // Destaque das Observações (estilo "post-it").
+    // compact = versão do cartão da lista, limitada a 3 linhas.
+    function notesHighlight(notes, compact = false) {
+      const text = (notes || '').trim();
+      if (!text) return '';
+      return `
+        <div class="mt-2 flex items-start gap-2 rounded-xl border border-yellow-300 border-l-4 border-l-yellow-500 bg-yellow-50 px-2.5 py-2 text-yellow-950">
+          <i data-lucide="sticky-note" class="w-4 h-4 shrink-0 mt-0.5 text-yellow-700"></i>
+          <div class="min-w-0 text-xs">
+            ${compact ? '' : '<div class="font-extrabold">Observações</div>'}
+            <p class="font-medium break-words ${compact ? 'line-clamp-3' : 'whitespace-pre-line'}">${escapeHtml(text)}</p>
+          </div>
+        </div>`;
     }
 
     function showToast(message, type = 'info') {
@@ -1440,6 +1457,7 @@
                 ${distHotel ? `<span class="inline-flex items-center gap-1 text-violet-700 font-medium"><i data-lucide="bed-double" class="w-3 h-3"></i>${distHotel} do hotel</span>` : ''}
                 ${distGps ? `<span class="inline-flex items-center gap-1 text-blue-700 font-medium"><i data-lucide="navigation" class="w-3 h-3"></i>${distGps} de você</span>` : ''}
               </div>
+              ${notesHighlight(p.notes, true)}
             </div>
           `;
         })
@@ -1536,6 +1554,8 @@
             </div>
           </div>
 
+          ${notesHighlight(place.notes)}
+
           <div class="text-xs text-slate-600 flex items-start gap-1.5 bg-slate-50 p-2.5 rounded-xl">
             <i data-lucide="map-pin" class="w-3.5 h-3.5 mt-0.5 text-slate-400 shrink-0"></i>
             <span>${escapeHtml(place.address)}</span>
@@ -1560,7 +1580,6 @@
 
           ${place.todo ? `<div class="text-xs"><span class="font-bold text-slate-800">O que fazer:</span> <span class="text-slate-600">${escapeHtml(place.todo)}</span></div>` : ''}
           ${place.tips ? `<div class="text-xs"><span class="font-bold text-slate-800">Dicas:</span> <span class="text-slate-600">${escapeHtml(place.tips)}</span></div>` : ''}
-          ${place.notes ? `<div class="text-xs"><span class="font-bold text-slate-800">Observações:</span> <span class="text-slate-600">${escapeHtml(place.notes)}</span></div>` : ''}
           ${
             place.link
               ? `<a href="${escapeHtml(place.link)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline">
