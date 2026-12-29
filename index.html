@@ -2610,6 +2610,7 @@
       $('routeStops').innerHTML = d.stops.map((s, i) => `
         <div class="bg-white rounded-xl border border-slate-200 p-2">
           <p class="text-xs font-bold text-slate-900">${i + 1}. ${escapeHtml(placeById(s.placeId).name)}</p>
+          ${notesHighlight(placeById(s.placeId).notes, true)}
           <div class="flex items-center justify-between gap-2 mt-1">
             <label class="text-[11px] text-slate-500">Tempo de permanência<span class="flex items-center gap-1 mt-0.5"><input data-stay="${i}" type="number" min="0" step="5" value="${s.minutes || ''}" placeholder="0" class="w-20 px-2 py-1 rounded-lg border border-slate-200"> min</span></label>
             <div class="flex gap-1">
@@ -2705,14 +2706,16 @@
       const from = d.stops.length ? 'da última parada' : 'da partida';
       $('routeCandidates').innerHTML = items.map((p, i) => `
         <button data-add="${p.id}" class="w-full flex items-center justify-between gap-2 text-left rounded-xl px-2.5 py-2 hover:bg-indigo-50 ${i === 0 && last ? 'bg-indigo-50 border-2 border-indigo-500' : 'bg-white border border-slate-200'}">
-          <span class="min-w-0">
+          <span class="min-w-0 flex-1">
             ${i === 0 && last ? `<span class="block text-[11px] font-extrabold text-indigo-700">Sugestão: mais perto ${from}</span>` : ''}
             <span class="block text-xs font-bold text-slate-900 truncate">${p.priority ? '★ ' : ''}${escapeHtml(p.name)}</span>
             <span class="block text-[11px] text-slate-500">${escapeHtml(p.category)}${p.visited ? ', já visitado' : ''}${last ? `, ≈ ${formatDistance(dist(p))}` : ''}</span>
             ${plannedRoutes(p.id).filter((r) => r.id !== d.id).map((r) => `<span class="block text-[11px] font-bold" style="color:${routeColor(r.id)}">Já está no roteiro “${escapeHtml(r.name)}”</span>`).join('')}
+            ${notesHighlight(p.notes, true)}
           </span>
           <span class="text-indigo-600 font-extrabold">+</span>
         </button>`).join('') || '<p class="text-xs text-slate-400">Nenhum lugar com esses filtros.</p>';
+      lucide.createIcons();
       $('routeCandidates').querySelectorAll('[data-add]').forEach((b) => {
         b.onclick = () => {
           d.stops.push({ placeId: b.dataset.add, minutes: 0, done: false });
