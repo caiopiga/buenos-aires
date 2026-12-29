@@ -712,6 +712,7 @@
       'Hambúrguer': { color: '#f97316', icon: 'hamburger' },
       'Cafeterias': { color: '#92400e', icon: 'coffee' },
       'Sorveterias': { color: '#0d9488', icon: 'ice-cream-cone' },
+      'Aeroporto': { color: '#334155', icon: 'plane' },
       'Comprar Vinhos': { color: '#9f1239', icon: 'grape' },
     };
 
@@ -1216,7 +1217,7 @@
       const url =
         `https://photon.komoot.io/api/?q=${encodeURIComponent(cleaned)}` +
         `&lat=${BA_CENTER[0]}&lon=${BA_CENTER[1]}` +
-        `&bbox=-58.65,-34.80,-58.25,-34.45` +
+        `&bbox=-58.65,-34.90,-58.25,-34.45` +
         `&limit=6`;
 
       const response = await fetch(url, { signal });
