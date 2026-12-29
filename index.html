@@ -2148,8 +2148,7 @@
     // Salvos em trips/.../settings com type:'route', para usar as mesmas
     // permissões do Firestore que o hotel já usa.
     // =========================================================================
-    const PACE = { walk: 12, run: 6.5 };     // minutos por km
-    const STAY = { walk: 30, run: 0 };       // minutos em cada parada
+    const WALK_MIN_PER_KM = 12;              // usado para calcular o horário de chegada
     const routeCache = new Map();
     const rt = { list: [], openId: null, draft: null, viewId: null, layer: null, unsubscribe: null, timer: null, seq: 0 };
     const INPUT = 'w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500';
@@ -2241,12 +2240,12 @@
       const arrivals = stops.map((stop, i) => {
         const legIndex = hasStart ? i : i - 1;
         const meters = path.legs[legIndex] || 0;
-        time += (meters / 1000) * route.pace;
+        time += (meters / 1000) * WALK_MIN_PER_KM;
         const arrival = time;
         time += Number(stop.minutes) || 0;
         return { arrival, meters };
       });
-      if (route.roundTrip && hasStart && stops.length) time += ((path.legs[stops.length] || 0) / 1000) * route.pace;
+      if (route.roundTrip && hasStart && stops.length) time += ((path.legs[stops.length] || 0) / 1000) * WALK_MIN_PER_KM;
       const km = path.legs.reduce((a, b) => a + b, 0) / 1000;
       return { km, total: time - begin, end: time, arrivals };
     }
@@ -2255,15 +2254,13 @@
       const s = summarize(route, path);
       const n = (v) => v.toFixed(1).replace('.', ',');
       const goal = Number(route.goalKm) || 0;
-      const limit = Number(route.availableMin) || 0;
       let kmNote = '';
       if (goal) {
         const diff = goal - s.km;
-        kmNote = Math.abs(diff) <= goal * 0.1 ? `✅ Dentro da meta de ${n(goal)} km`
-          : diff > 0 ? `Faltam ${n(diff)} km para a meta de ${n(goal)} km`
-          : `⚠️ Passa ${n(-diff)} km da meta de ${n(goal)} km`;
+        kmNote = Math.abs(diff) <= goal * 0.1 ? `✅ Dentro do percurso desejado de ${n(goal)} km`
+          : diff > 0 ? `Faltam ${n(diff)} km para o percurso desejado de ${n(goal)} km`
+          : `⚠️ Passa ${n(-diff)} km do percurso desejado de ${n(goal)} km`;
       }
-      const timeNote = limit ? (s.total > limit ? `⚠️ Passa ${duration(s.total - limit)} do tempo disponível` : `✅ Sobram ${duration(limit - s.total)}`) : '';
       return `
         <div class="rounded-2xl bg-indigo-50 border border-indigo-200 p-3 text-indigo-950">
           <div class="flex items-baseline justify-between gap-2">
@@ -2272,7 +2269,6 @@
           </div>
           ${goal ? `<div class="mt-2 h-2 rounded-full bg-white overflow-hidden"><div class="h-full bg-indigo-600" style="width:${Math.min(100, (s.km / goal) * 100)}%"></div></div>` : ''}
           <p class="text-xs font-semibold mt-1.5">${kmNote}</p>
-          <p class="text-xs font-semibold">${timeNote}</p>
           <p class="text-[11px] text-indigo-700 mt-1">${path.real ? 'Distância pelas ruas, a pé.' : 'Distância aproximada.'}</p>
         </div>`;
     }
@@ -2337,14 +2333,14 @@
                 <button data-check="${p.id}" aria-pressed="${Boolean(stop.done)}" aria-label="Marcar parada" class="w-10 h-10 shrink-0 rounded-full font-extrabold text-sm flex items-center justify-center ${stop.done ? 'bg-emerald-600 text-white' : 'border-2 border-indigo-600 text-indigo-700'}">${stop.done ? '✓' : i + 1}</button>
                 <button data-open="${p.id}" class="min-w-0 flex-1 text-left">
                   <span class="block text-xs font-bold text-slate-900 ${stop.done ? 'line-through opacity-60' : ''}">${escapeHtml(p.name)}</span>
-                  <span class="block text-[11px] text-slate-500">Chegada ${clock(s.arrivals[i].arrival)}${Number(stop.minutes) ? `, ficar ${stop.minutes} min` : ''}${s.arrivals[i].meters ? `, ${formatDistance(s.arrivals[i].meters / 1000)} de caminho` : ''}</span>
+                  <span class="block text-[11px] text-slate-500">Chegada ${clock(s.arrivals[i].arrival)}${Number(stop.minutes) ? `, permanência de ${stop.minutes} min` : ''}${s.arrivals[i].meters ? `, ${formatDistance(s.arrivals[i].meters / 1000)} de caminho` : ''}</span>
                 </button>
               </div>
               ${notesHighlight(p.notes, true)}
             </li>`;
         }).join('');
         setPanel(route.name, `
-          <p class="text-xs font-semibold text-slate-600">${formatDate(route.date)}, ${route.mode === 'run' ? 'corrida' : 'caminhada'}. Saída: ${escapeHtml(start ? start.name : 'não definida')}${route.roundTrip ? ' (ida e volta)' : ''}</p>
+          <p class="text-xs font-semibold text-slate-600">${formatDate(route.date)}. Saída: ${escapeHtml(start ? start.name : 'não definida')}${route.roundTrip ? ' (ida e volta)' : ''}</p>
           ${summaryHtml(route, path)}
           <button id="btnViewRoute" class="${BTN} w-full bg-blue-600 text-white hover:bg-blue-700"><i data-lucide="map" class="w-4 h-4"></i>Visualizar no mapa</button>
           <p class="text-xs font-bold text-slate-700">${done} de ${stops.length} paradas feitas. Toque no número para marcar.</p>
@@ -2406,7 +2402,7 @@
     function editRoute(route = null) {
       rt.draft = route ? JSON.parse(JSON.stringify(route)) : {
         id: `route-${Date.now()}`, type: 'route', name: '', date: '2027-03-14', startTime: '09:00',
-        mode: 'walk', pace: PACE.walk, goalKm: '', availableMin: '', startType: 'hotel',
+        goalKm: '', startType: 'hotel',
         startCoords: null, roundTrip: false, finished: false, stops: [],
       };
       renderRouteForm();
@@ -2418,14 +2414,11 @@
       const input = (key, type, extra = '') => `<input data-field="${key}" type="${type}" value="${escapeHtml(String(d[key] ?? ''))}" ${extra} class="${INPUT} mt-1">`;
       const option = (value, text, current) => `<option value="${value}" ${value === current ? 'selected' : ''}>${escapeHtml(text)}</option>`;
       setPanel(rt.list.some((r) => r.id === d.id) ? 'Editar roteiro' : 'Novo roteiro', `
-        ${label('Nome *', input('name', 'text', 'placeholder="Ex: Corrida"'))}
+        ${label('Nome *', input('name', 'text', 'placeholder="Ex: Passeio em Palermo"'))}
         <div class="grid grid-cols-2 gap-2">
           ${label('Data *', input('date', 'date'))}
           ${label('Horário de saída', input('startTime', 'time'))}
-          ${label('Como vamos', `<select data-field="mode" class="${INPUT} mt-1">${option('walk', 'Caminhando', d.mode)}${option('run', 'Correndo', d.mode)}</select>`)}
-          ${label('Ritmo (min por km)', input('pace', 'number', 'min="3" step="0.5"'))}
-          ${label('Meta de km', input('goalKm', 'number', 'min="0" step="0.5" placeholder="Ex: 5"'))}
-          ${label('Tempo livre (min)', input('availableMin', 'number', 'min="0" step="15" placeholder="Ex: 180"'))}
+          <div class="col-span-2">${label('Percurso Desejado (Km)', input('goalKm', 'number', 'min="0" step="0.5" placeholder="Ex: 5"'))}</div>
         </div>
         ${label('Ponto de partida', `<select data-field="startType" class="${INPUT} mt-1">
           ${option('hotel', 'Hotel', d.startType)}${option('gps', 'Minha localização atual', d.startType)}
@@ -2446,13 +2439,6 @@
         el.addEventListener('input', () => {
           const key = el.dataset.field;
           d[key] = el.type === 'checkbox' ? el.checked : el.value;
-          if (key === 'mode') {
-            d.pace = PACE[d.mode];
-            d.stops.forEach((s) => { s.minutes = STAY[d.mode]; });
-            renderRouteForm();
-            return;
-          }
-          if (key === 'pace') d.pace = Number(el.value) || PACE[d.mode];
           if (key === 'startType' && el.value === 'gps') captureGps();
           refreshDraft();
         });
@@ -2493,7 +2479,7 @@
         <div class="bg-white rounded-xl border border-slate-200 p-2">
           <p class="text-xs font-bold text-slate-900">${i + 1}. ${escapeHtml(placeById(s.placeId).name)}</p>
           <div class="flex items-center justify-between gap-2 mt-1">
-            <label class="text-[11px] text-slate-500">Ficar <input data-stay="${i}" type="number" min="0" step="5" value="${s.minutes}" class="w-16 px-2 py-1 rounded-lg border border-slate-200"> min</label>
+            <label class="text-[11px] text-slate-500">Tempo de permanência<span class="flex items-center gap-1 mt-0.5"><input data-stay="${i}" type="number" min="0" step="5" value="${s.minutes || ''}" placeholder="0" class="w-20 px-2 py-1 rounded-lg border border-slate-200"> min</span></label>
             <div class="flex gap-1">
               <button data-up="${i}" aria-label="Subir" class="${small}">↑</button>
               <button data-down="${i}" aria-label="Descer" class="${small}">↓</button>
@@ -2548,7 +2534,7 @@
         </button>`).join('') || '<p class="text-xs text-slate-400">Nenhum lugar disponível.</p>';
       $('routeCandidates').querySelectorAll('[data-add]').forEach((b) => {
         b.onclick = () => {
-          d.stops.push({ placeId: b.dataset.add, minutes: STAY[d.mode], done: false });
+          d.stops.push({ placeId: b.dataset.add, minutes: 0, done: false });
           refreshDraft();
         };
       });
