@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Buenos Aires 2027 • Planejador de Viagem</title>
 
   <!-- Tailwind CSS -->
@@ -23,6 +23,9 @@
   <style>
     * { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
     html, body { height: 100%; margin: 0; overflow: hidden; background: #f8fafc; }
+
+    /* Trava o zoom da página (o mapa continua com zoom de dois dedos) */
+    html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; max-width: 100%; }
 
     /* Custom Scrollbar */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -998,30 +1001,67 @@
     }
 
     // ----- Distância a pé pelas ruas (OSRM / OpenStreetMap) -----
-    const walkCache = new Map();   // "lat,lng|lat,lng" -> metros
+    // As distâncias já calculadas ficam guardadas no aparelho e abrem na hora
+    const WALK_STORE = 'walkDistances';
+    const walkCache = new Map((() => {
+      try { return JSON.parse(localStorage.getItem(WALK_STORE)) || []; } catch { return []; }
+    })());   // "lat,lng|lat,lng" -> metros
     const walkPending = new Set();
+    const walkTries = new Map();
+    const walkFailed = new Set();
     let walkTimer = null;
     let walkBusy = false;
+    let walkWarned = false;
 
     function walkText(key) {
       if (walkCache.has(key)) return `${formatDistance(walkCache.get(key) / 1000)} a pé`;
+      if (!walkFailed.has(key)) return 'calculando rota…';
       const [a, b] = key.split('|').map((c) => c.split(',').map(Number));
       return `≈ ${formatDistance(haversineDistanceKm(a[0], a[1], b[0], b[1]))} em linha reta`;
     }
 
+    function updateWalkSpans() {
+      document.querySelectorAll('[data-walk]').forEach((el) => {
+        el.textContent = walkText(el.dataset.walk);
+      });
+    }
+
+    function scheduleWalk(delay = 200) {
+      if (!walkTimer && !walkBusy) walkTimer = setTimeout(fetchWalkDistances, delay);
+    }
+
+    // Quando a internet volta ou o app é reaberto, tenta de novo o que falhou
+    function retryFailedWalks() {
+      walkFailed.forEach((k) => { walkPending.add(k); walkTries.delete(k); });
+      walkFailed.clear();
+      updateWalkSpans();
+      scheduleWalk();
+    }
+    window.addEventListener('online', retryFailedWalks);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) retryFailedWalks();
+    });
+
     function walkSpan(lat1, lng1, lat2, lng2) {
       const key = `${lat1},${lng1}|${lat2},${lng2}`;
-      if (!walkCache.has(key)) {
+      if (!walkCache.has(key) && !walkFailed.has(key)) {
         walkPending.add(key);
-        if (!walkTimer && !walkBusy) walkTimer = setTimeout(fetchWalkDistances, 200);
+        scheduleWalk();
       }
       return `<span data-walk="${key}">${walkText(key)}</span>`;
     }
 
     async function getJson(url) {
-      const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
+      // AbortController funciona também em celulares mais antigos
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 12000);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } finally {
+        clearTimeout(timeout);
+      }
     }
 
     // Tenta o OSRM; se falhar, usa o Valhalla como reserva. Retorna metros.
@@ -1050,24 +1090,38 @@
       const origin = walkPending.values().next().value.split('|')[0];
       const keys = [...walkPending].filter((k) => k.startsWith(`${origin}|`)).slice(0, 50);
       keys.forEach((k) => walkPending.delete(k));
-      const coords = [origin, ...keys.map((k) => k.split('|')[1])]
-        .map((c) => c.split(',').reverse().join(','))
-        .join(';');
+      let wait = 1100;
+      let meters = [];
       try {
-        const meters = await routeDistances(origin, keys.map((k) => k.split('|')[1]));
-        keys.forEach((k, i) => {
-          if (meters[i] != null) walkCache.set(k, meters[i]);
-        });
-        document.querySelectorAll('[data-walk]').forEach((el) => {
-          el.textContent = walkText(el.dataset.walk);
-        });
+        meters = await routeDistances(origin, keys.map((k) => k.split('|')[1]));
       } catch (err) {
-        console.warn('Sem rota a pé, mantendo linha reta:', err);
+        console.warn('Falha ao calcular rotas:', err);
+        if (!walkWarned) {
+          walkWarned = true;
+          showToast(`Rotas demorando para responder (${err.name === 'AbortError' ? 'tempo esgotado' : err.message}). Tentando de novo…`, 'warning');
+        }
       }
+      keys.forEach((k, i) => {
+        if (meters[i] != null) {
+          walkCache.set(k, meters[i]);
+          return;
+        }
+        // Até 3 tentativas antes de mostrar a linha reta
+        const tries = (walkTries.get(k) || 0) + 1;
+        walkTries.set(k, tries);
+        if (tries < 3) {
+          walkPending.add(k);
+          wait = 2500 * tries;
+        } else {
+          walkFailed.add(k);
+        }
+      });
+      try { localStorage.setItem(WALK_STORE, JSON.stringify([...walkCache].slice(-1500))); } catch {}
+      updateWalkSpans();
       setTimeout(() => {
         walkBusy = false;
         fetchWalkDistances();
-      }, 1100);
+      }, wait);
     }
 
     function escapeHtml(str) {
@@ -1443,10 +1497,10 @@
           const cat = CATEGORIES[p.category] || { color: '#475569', icon: 'map-pin' };
           const distHotel =
             state.hotel && state.hotel.lat != null
-              ? walkSpan(p.lat, p.lng, state.hotel.lat, state.hotel.lng)
+              ? walkSpan(state.hotel.lat, state.hotel.lng, p.lat, p.lng)
               : null;
           const distGps = state.userLocation
-            ? walkSpan(p.lat, p.lng, state.userLocation.lat, state.userLocation.lng)
+            ? walkSpan(state.userLocation.lat, state.userLocation.lng, p.lat, p.lng)
             : null;
           const isSelected = state.selectedPlaceId === p.id;
 
@@ -1536,7 +1590,7 @@
 
       const distToHotel =
         state.hotel && state.hotel.lat != null
-          ? walkSpan(place.lat, place.lng, state.hotel.lat, state.hotel.lng)
+          ? walkSpan(state.hotel.lat, state.hotel.lng, place.lat, place.lng)
           : null;
 
       const nearby = state.places
@@ -2257,6 +2311,7 @@
       if (points.length < 2) return estimate(points);
       const key = points.map((p) => `${p.lng},${p.lat}`).join(';');
       if (routeCache.has(key)) return routeCache.get(key);
+      for (let attempt = 1; attempt <= 3; attempt++) {
       try {
         const data = await getJson(`https://routing.openstreetmap.de/routed-foot/route/v1/foot/${key}?overview=full&geometries=geojson`);
         const result = {
@@ -2268,8 +2323,10 @@
         return result;
       } catch (err) {
         console.warn('Rota pelas ruas indisponível:', err);
-        return estimate(points);
+        if (attempt < 3) await new Promise((done) => setTimeout(done, 1500 * attempt));
       }
+      }
+      return estimate(points);
     }
 
     function summarize(route, path) {
@@ -2701,6 +2758,11 @@
     // =========================================================================
    // =========================================================================
 
+    // O iPhone ignora o "user-scalable=no", então o gesto de pinça é bloqueado fora do mapa
+    document.addEventListener('gesturestart', (e) => {
+      if (!e.target.closest('#map')) e.preventDefault();
+    }, { passive: false });
+
     // =========================================================================
     // 10. LOGIN, AUTENTICAÇÃO E SINCRONIZAÇÃO FIREBASE
     // =========================================================================
@@ -2915,8 +2977,14 @@
         return;
       }
 
+      // Fecha o teclado, volta a tela ao lugar e redimensiona o mapa
+      if (document.activeElement) document.activeElement.blur();
       loginScreen.classList.add('hidden');
       logoutButton.classList.remove('hidden');
+      setTimeout(() => {
+        window.scrollTo(0, 0);
+        if (map) map.invalidateSize();
+      }, 350);
 
       if (plannerInitialized) return;
 
