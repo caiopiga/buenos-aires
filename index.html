@@ -2187,7 +2187,7 @@
       return `<div class="mt-2 space-y-1">${routes.map((r) => `
         <button type="button" data-route-tag="${r.id}" class="w-full flex items-center gap-2 text-left rounded-xl px-2.5 py-2 text-white shadow-sm" style="background:${routeColor(r.id)}">
           <i data-lucide="route" class="w-4 h-4 shrink-0"></i>
-          <span class="min-w-0 flex-1 text-xs font-bold break-words">Vai no roteiro “${escapeHtml(r.name)}”<span class="block font-medium">${formatDate(r.date)}, ${r.stops.findIndex((s) => s.placeId === placeId) + 1}ª parada</span></span>
+          <span class="min-w-0 flex-1 text-xs font-bold break-words">Será visitado no roteiro “${escapeHtml(r.name)}”<span class="block font-medium">${formatDate(r.date)}, ${r.stops.findIndex((s) => s.placeId === placeId) + 1}ª parada</span></span>
           <span aria-hidden="true">›</span>
         </button>`).join('')}</div>`;
     }
