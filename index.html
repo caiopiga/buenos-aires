@@ -129,10 +129,10 @@
     @media (max-width: 1023px) {
       body { height: 100vh !important; height: 100dvh !important; width: 100% !important; }
       header { padding-top: calc(8px + env(safe-area-inset-top, 0px)) !important; }
-      header #btnOpenHotel, header #btnAddPlace, header #btnToggleSidebar { display: none !important; }
+      header #btnRoutes, header #btnOpenHotel, header #btnAddPlace, header #btnToggleSidebar { display: none !important; }
       #btnLogout:not(.hidden) { min-height: 40px; }
 
-      #tabBar { display: grid; grid-template-columns: repeat(4, 1fr); flex-shrink: 0; background: #fff;
+      #tabBar { display: grid; grid-template-columns: repeat(5, 1fr); flex-shrink: 0; background: #fff;
         border-top: 1px solid #e2e8f0; padding-bottom: env(safe-area-inset-bottom, 0px); }
       #tabBar button { display: flex; flex-direction: column; align-items: center; justify-content: center;
         gap: 2px; min-height: 58px; font-size: 11px; font-weight: 600; color: #475569; }
@@ -176,7 +176,9 @@
       .text-sm { font-size: 17px !important; line-height: 1.45 !important; }
       header h1 { font-size: 19px !important; }
       header p, header #progressText { font-size: 14px !important; }
-      #tabBar button { font-size: 14px; min-height: 68px; }
+      #tabBar button { font-size: 12.5px; min-height: 68px; }
+      body:has(#routesPanel:not(.hidden)) #tabMap, body:has(#routesPanel:not(.hidden)) #tabList { color: #475569; background: transparent; }
+      body:has(#routesPanel:not(.hidden)) #tabRoutes { color: #4f46e5; background: #eef2ff; }
       #tabBar svg { width: 27px; height: 27px; }
       input:not([type="checkbox"]), select, textarea { font-size: 17px !important; }
       .status-btn, #btnFilterPriority, #categoryFilters button, #btnLogout:not(.hidden) { min-height: 46px; }
@@ -274,6 +276,11 @@
     </div>
 
     <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <button id="btnRoutes" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 transition">
+        <i data-lucide="route" class="w-4 h-4"></i>
+        <span class="hidden sm:inline">Roteiros</span>
+      </button>
+
       <button
         id="btnOpenHotel"
         class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold bg-violet-50 text-violet-700 hover:bg-violet-100 border border-violet-200 transition"
@@ -383,9 +390,28 @@
       <div id="placesList" class="flex-1 overflow-y-auto p-3 space-y-2.5 bg-slate-50/70"></div>
     </aside>
 
+    <!-- ROTEIROS -->
+    <section id="routesPanel" aria-label="Roteiros" class="hidden absolute inset-y-0 left-0 z-30 w-full lg:w-96 bg-slate-50 border-r border-slate-200 flex flex-col">
+      <div class="flex items-center gap-2 px-3 py-2.5 bg-white border-b border-slate-200">
+        <button id="btnRoutesBack" aria-label="Voltar" class="hidden w-10 h-10 rounded-lg hover:bg-slate-100 text-xl">‹</button>
+        <h2 id="routesTitle" class="flex-1 min-w-0 truncate text-base font-extrabold text-slate-900">Roteiros</h2>
+        <button id="btnCloseRoutes" aria-label="Fechar roteiros" class="w-10 h-10 rounded-lg hover:bg-slate-100 text-slate-500">✕</button>
+      </div>
+      <div id="routesBody" class="flex-1 overflow-y-auto p-3 space-y-3"></div>
+    </section>
+
     <!-- MAP AREA -->
     <main class="flex-1 relative h-full w-full z-0">
       <div id="map" class="h-full w-full z-0"></div>
+
+      <!-- Barra do percurso em exibição -->
+      <div id="routeBanner" class="hidden absolute top-3 left-3 right-20 sm:right-auto sm:left-14 z-10 bg-white border border-slate-200 rounded-2xl shadow-lg p-2.5">
+        <p id="routeBannerText" class="text-xs font-extrabold text-slate-900"></p>
+        <div class="flex gap-4 mt-1">
+          <button id="btnRouteBack" class="text-xs font-bold text-indigo-600 py-1">Ver paradas</button>
+          <button id="btnRouteClose" class="text-xs font-bold text-slate-500 py-1">Fechar percurso</button>
+        </div>
+      </div>
 
       <!-- Floating GPS & Go to Hotel Controls -->
       <div class="absolute bottom-5 right-3 sm:right-5 z-10 flex flex-col gap-2">
@@ -419,6 +445,7 @@
   <nav id="tabBar" aria-label="Menu principal">
     <button type="button" id="tabMap"><i data-lucide="map"></i>Mapa</button>
     <button type="button" id="tabList"><i data-lucide="list"></i>Lista</button>
+    <button type="button" id="tabRoutes"><i data-lucide="route"></i>Roteiros</button>
     <button type="button" id="tabAdd"><i data-lucide="plus-circle"></i>Adicionar</button>
     <button type="button" id="tabHotel"><i data-lucide="bed-double"></i>Hotel</button>
   </nav>
@@ -1386,7 +1413,7 @@
       Object.values(placeMarkers).forEach((m) => map.removeLayer(m));
       placeMarkers = {};
 
-      const filtered = getFilteredPlaces();
+      const filtered = rt.viewId ? [] : getFilteredPlaces();
       filtered.forEach((place) => {
         if (place.lat == null || place.lng == null) return;
         const marker = L.marker([place.lat, place.lng], {
@@ -1480,6 +1507,8 @@
       renderPlaceMarkers();
       renderPlacesList();
       renderGpsBanner();
+      renderRoutes();
+      if (rt.viewId) drawRoute();
     }
 
     // =========================================================================
@@ -2115,6 +2144,481 @@
     }
 
     // =========================================================================
+    // ROTEIROS
+    // Salvos em trips/.../settings com type:'route', para usar as mesmas
+    // permissões do Firestore que o hotel já usa.
+    // =========================================================================
+    const PACE = { walk: 12, run: 6.5 };     // minutos por km
+    const STAY = { walk: 30, run: 0 };       // minutos em cada parada
+    const routeCache = new Map();
+    const rt = { list: [], openId: null, draft: null, viewId: null, layer: null, unsubscribe: null, timer: null, seq: 0 };
+    const INPUT = 'w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500';
+    const BTN = 'inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold transition';
+
+    const $ = (id) => document.getElementById(id);
+    const placeById = (id) => state.places.find((p) => p.id === id);
+    const validStops = (route) => route.stops.filter((s) => placeById(s.placeId));
+    const formatDate = (d) => (d ? d.split('-').reverse().join('/') : '');
+    const clock = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(Math.round(min) % 60).padStart(2, '0')}`;
+    const duration = (min) => {
+      const m = Math.round(min);
+      return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`;
+    };
+
+    function listenRoutes() {
+      if (rt.unsubscribe) rt.unsubscribe();
+      rt.unsubscribe = SETTINGS_REF.where('type', '==', 'route').onSnapshot((snapshot) => {
+        rt.list = snapshot.docs.map((d) => d.data()).sort((a, b) => `${a.date}${a.startTime}`.localeCompare(`${b.date}${b.startTime}`));
+        if (rt.viewId && !rt.list.some((r) => r.id === rt.viewId)) closeRouteView();
+        else if (rt.viewId) drawRoute();
+        renderRoutes();
+      }, (error) => {
+        console.error('Erro na sincronização dos roteiros:', error);
+        showToast('Erro ao sincronizar os roteiros.', 'error');
+      });
+    }
+
+    function saveRoute(route) {
+      return SETTINGS_REF.doc(route.id).set(route).catch((err) => {
+        console.error(err);
+        showToast('Não foi possível salvar o roteiro.', 'error');
+      });
+    }
+
+    // ----- Pontos, distâncias e horários -----
+    function startPoint(route) {
+      if (route.startType === 'hotel') {
+        const h = state.hotel;
+        return h && h.lat != null ? { lat: h.lat, lng: h.lng, name: h.name } : null;
+      }
+      if (route.startType === 'gps') return route.startCoords ? { ...route.startCoords, name: 'Localização salva' } : null;
+      const p = placeById(route.startType);
+      return p ? { lat: p.lat, lng: p.lng, name: p.name } : null;
+    }
+
+    function routePoints(route) {
+      const start = startPoint(route);
+      const points = validStops(route).map((s) => placeById(s.placeId));
+      if (!start) return points;
+      return route.roundTrip && points.length ? [start, ...points, start] : [start, ...points];
+    }
+
+    // Estimativa imediata: linha reta + 30% por causa das ruas
+    function estimate(points) {
+      return {
+        real: false,
+        legs: points.slice(1).map((p, i) => haversineDistanceKm(points[i].lat, points[i].lng, p.lat, p.lng) * 1300),
+        line: points.map((p) => [p.lat, p.lng]),
+      };
+    }
+
+    // Caminho real pelas ruas (OSRM)
+    async function streetRoute(points) {
+      if (points.length < 2) return estimate(points);
+      const key = points.map((p) => `${p.lng},${p.lat}`).join(';');
+      if (routeCache.has(key)) return routeCache.get(key);
+      try {
+        const data = await getJson(`https://routing.openstreetmap.de/routed-foot/route/v1/foot/${key}?overview=full&geometries=geojson`);
+        const result = {
+          real: true,
+          legs: data.routes[0].legs.map((l) => l.distance),
+          line: data.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]),
+        };
+        routeCache.set(key, result);
+        return result;
+      } catch (err) {
+        console.warn('Rota pelas ruas indisponível:', err);
+        return estimate(points);
+      }
+    }
+
+    function summarize(route, path) {
+      const stops = validStops(route);
+      const hasStart = Boolean(startPoint(route));
+      const [h, m] = (route.startTime || '09:00').split(':').map(Number);
+      let time = h * 60 + m;
+      const begin = time;
+      const arrivals = stops.map((stop, i) => {
+        const legIndex = hasStart ? i : i - 1;
+        const meters = path.legs[legIndex] || 0;
+        time += (meters / 1000) * route.pace;
+        const arrival = time;
+        time += Number(stop.minutes) || 0;
+        return { arrival, meters };
+      });
+      if (route.roundTrip && hasStart && stops.length) time += ((path.legs[stops.length] || 0) / 1000) * route.pace;
+      const km = path.legs.reduce((a, b) => a + b, 0) / 1000;
+      return { km, total: time - begin, end: time, arrivals };
+    }
+
+    function summaryHtml(route, path) {
+      const s = summarize(route, path);
+      const n = (v) => v.toFixed(1).replace('.', ',');
+      const goal = Number(route.goalKm) || 0;
+      const limit = Number(route.availableMin) || 0;
+      let kmNote = '';
+      if (goal) {
+        const diff = goal - s.km;
+        kmNote = Math.abs(diff) <= goal * 0.1 ? `✅ Dentro da meta de ${n(goal)} km`
+          : diff > 0 ? `Faltam ${n(diff)} km para a meta de ${n(goal)} km`
+          : `⚠️ Passa ${n(-diff)} km da meta de ${n(goal)} km`;
+      }
+      const timeNote = limit ? (s.total > limit ? `⚠️ Passa ${duration(s.total - limit)} do tempo disponível` : `✅ Sobram ${duration(limit - s.total)}`) : '';
+      return `
+        <div class="rounded-2xl bg-indigo-50 border border-indigo-200 p-3 text-indigo-950">
+          <div class="flex items-baseline justify-between gap-2">
+            <span class="text-lg font-extrabold">${n(s.km)} km</span>
+            <span class="text-xs font-bold">${route.startTime} às ${clock(s.end)} (${duration(s.total)})</span>
+          </div>
+          ${goal ? `<div class="mt-2 h-2 rounded-full bg-white overflow-hidden"><div class="h-full bg-indigo-600" style="width:${Math.min(100, (s.km / goal) * 100)}%"></div></div>` : ''}
+          <p class="text-xs font-semibold mt-1.5">${kmNote}</p>
+          <p class="text-xs font-semibold">${timeNote}</p>
+          <p class="text-[11px] text-indigo-700 mt-1">${path.real ? 'Distância pelas ruas, a pé.' : 'Distância aproximada.'}</p>
+        </div>`;
+    }
+
+    // ----- Painel -----
+    function openRoutes() {
+      closeSidebarMobile();
+      $('detailPanel').classList.add('hidden');
+      state.selectedPlaceId = null;
+      $('routesPanel').classList.remove('hidden');
+      renderRoutes();
+    }
+
+    function hideRoutes() { $('routesPanel').classList.add('hidden'); }
+
+    // Atualizações da sincronização não redesenham o formulário, para não apagar o que está sendo digitado
+    function renderRoutes() {
+      if ($('routesPanel').classList.contains('hidden') || rt.draft) return;
+      const route = rt.list.find((r) => r.id === rt.openId);
+      if (route) renderRouteDetail(route);
+      else renderRouteList();
+    }
+
+    function setPanel(title, html, back) {
+      $('routesTitle').textContent = title;
+      $('btnRoutesBack').classList.toggle('hidden', !back);
+      $('btnRoutesBack').onclick = back || null;
+      $('routesBody').innerHTML = html;
+      lucide.createIcons();
+    }
+
+    function renderRouteList() {
+      const cards = rt.list.map((r) => `
+        <button data-route="${r.id}" class="w-full text-left bg-white rounded-2xl border border-slate-200 p-3 shadow-sm hover:shadow-md">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-sm font-extrabold text-slate-900 truncate">${escapeHtml(r.name)}</span>
+            ${r.finished ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 shrink-0">Finalizado</span>' : ''}
+          </div>
+          <p class="text-xs text-slate-500 mt-1">${formatDate(r.date)} às ${r.startTime}, ${validStops(r).length} parada(s)</p>
+        </button>`).join('');
+      setPanel('Roteiros', `
+        <button id="btnNewRoute" class="${BTN} w-full bg-indigo-600 text-white hover:bg-indigo-700"><i data-lucide="plus" class="w-4 h-4"></i>Criar roteiro</button>
+        ${cards || '<p class="text-xs text-slate-500 text-center py-6">Nenhum roteiro ainda. Crie o primeiro e escolham onde ir.</p>'}`);
+      $('btnNewRoute').onclick = () => editRoute();
+      $('routesBody').querySelectorAll('[data-route]').forEach((b) => {
+        b.onclick = () => { rt.openId = b.dataset.route; renderRoutes(); };
+      });
+    }
+
+    function renderRouteDetail(route) {
+      const stops = validStops(route);
+      const points = routePoints(route);
+      const start = startPoint(route);
+      const done = stops.filter((s) => s.done).length;
+      const draw = (path) => {
+        const s = summarize(route, path);
+        const items = stops.map((stop, i) => {
+          const p = placeById(stop.placeId);
+          return `
+            <li class="bg-white rounded-2xl border border-slate-200 p-2.5">
+              <div class="flex items-start gap-2.5">
+                <button data-check="${p.id}" aria-pressed="${Boolean(stop.done)}" aria-label="Marcar parada" class="w-10 h-10 shrink-0 rounded-full font-extrabold text-sm flex items-center justify-center ${stop.done ? 'bg-emerald-600 text-white' : 'border-2 border-indigo-600 text-indigo-700'}">${stop.done ? '✓' : i + 1}</button>
+                <button data-open="${p.id}" class="min-w-0 flex-1 text-left">
+                  <span class="block text-xs font-bold text-slate-900 ${stop.done ? 'line-through opacity-60' : ''}">${escapeHtml(p.name)}</span>
+                  <span class="block text-[11px] text-slate-500">Chegada ${clock(s.arrivals[i].arrival)}${Number(stop.minutes) ? `, ficar ${stop.minutes} min` : ''}${s.arrivals[i].meters ? `, ${formatDistance(s.arrivals[i].meters / 1000)} de caminho` : ''}</span>
+                </button>
+              </div>
+              ${notesHighlight(p.notes, true)}
+            </li>`;
+        }).join('');
+        setPanel(route.name, `
+          <p class="text-xs font-semibold text-slate-600">${formatDate(route.date)}, ${route.mode === 'run' ? 'corrida' : 'caminhada'}. Saída: ${escapeHtml(start ? start.name : 'não definida')}${route.roundTrip ? ' (ida e volta)' : ''}</p>
+          ${summaryHtml(route, path)}
+          <button id="btnViewRoute" class="${BTN} w-full bg-blue-600 text-white hover:bg-blue-700"><i data-lucide="map" class="w-4 h-4"></i>Visualizar no mapa</button>
+          <p class="text-xs font-bold text-slate-700">${done} de ${stops.length} paradas feitas. Toque no número para marcar.</p>
+          <ol class="space-y-2">${items}</ol>
+          ${route.finished
+            ? '<p class="text-xs font-bold text-emerald-700 text-center">Roteiro finalizado 🎉</p>'
+            : `<button id="btnFinishRoute" class="${BTN} w-full bg-emerald-600 text-white hover:bg-emerald-700"><i data-lucide="flag" class="w-4 h-4"></i>Finalizar roteiro</button>`}
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btnEditRoute" class="${BTN} bg-slate-100 text-slate-700">Editar</button>
+            <button id="btnDeleteRoute" class="${BTN} bg-rose-50 text-rose-700">Excluir</button>
+          </div>`, () => { rt.openId = null; closeRouteView(); renderRoutes(); });
+
+        $('btnViewRoute').onclick = () => viewRoute(route.id);
+        if ($('btnFinishRoute')) $('btnFinishRoute').onclick = () => finishRoute(route);
+        $('btnEditRoute').onclick = () => editRoute(route);
+        $('btnDeleteRoute').onclick = () => {
+          if (!confirm(`Excluir o roteiro "${route.name}"? Os lugares continuam salvos.`)) return;
+          rt.openId = null;
+          closeRouteView();
+          SETTINGS_REF.doc(route.id).delete().catch(() => showToast('Não foi possível excluir.', 'error'));
+        };
+        $('routesBody').querySelectorAll('[data-check]').forEach((b) => {
+          b.onclick = () => saveRoute({ ...route, stops: route.stops.map((x) => x.placeId === b.dataset.check ? { ...x, done: !x.done } : x) });
+        });
+        $('routesBody').querySelectorAll('[data-open]').forEach((b) => {
+          b.onclick = () => {
+            if (window.innerWidth < 1024) hideRoutes();
+            selectPlace(b.dataset.open);
+          };
+        });
+      };
+
+      const seq = ++rt.seq;
+      const key = points.map((p) => `${p.lng},${p.lat}`).join(';');
+      draw(routeCache.get(key) || estimate(points));
+      if (!routeCache.has(key)) {
+        streetRoute(points).then((path) => {
+          if (path.real && seq === rt.seq && !rt.draft && rt.openId === route.id) draw(path);
+        });
+      }
+    }
+
+    async function finishRoute(route) {
+      const stops = validStops(route);
+      if (!confirm(`Finalizar "${route.name}"? ${stops.length} lugar(es) serão marcados como visitados.`)) return;
+      const batch = db.batch();
+      stops.forEach((s) => batch.update(PLACES_REF.doc(s.placeId), { visited: true }));
+      batch.set(SETTINGS_REF.doc(route.id), { ...route, finished: true, stops: route.stops.map((s) => ({ ...s, done: true })) });
+      try {
+        await batch.commit();
+        showToast('Roteiro finalizado! Lugares marcados como visitados.', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('Não foi possível finalizar o roteiro.', 'error');
+      }
+    }
+
+    // ----- Criar / editar -----
+    function editRoute(route = null) {
+      rt.draft = route ? JSON.parse(JSON.stringify(route)) : {
+        id: `route-${Date.now()}`, type: 'route', name: '', date: '2027-03-14', startTime: '09:00',
+        mode: 'walk', pace: PACE.walk, goalKm: '', availableMin: '', startType: 'hotel',
+        startCoords: null, roundTrip: false, finished: false, stops: [],
+      };
+      renderRouteForm();
+    }
+
+    function renderRouteForm() {
+      const d = rt.draft;
+      const label = (text, field) => `<label class="block text-xs font-bold text-slate-700">${text}${field}</label>`;
+      const input = (key, type, extra = '') => `<input data-field="${key}" type="${type}" value="${escapeHtml(String(d[key] ?? ''))}" ${extra} class="${INPUT} mt-1">`;
+      const option = (value, text, current) => `<option value="${value}" ${value === current ? 'selected' : ''}>${escapeHtml(text)}</option>`;
+      setPanel(rt.list.some((r) => r.id === d.id) ? 'Editar roteiro' : 'Novo roteiro', `
+        ${label('Nome *', input('name', 'text', 'placeholder="Ex: Corrida"'))}
+        <div class="grid grid-cols-2 gap-2">
+          ${label('Data *', input('date', 'date'))}
+          ${label('Horário de saída', input('startTime', 'time'))}
+          ${label('Como vamos', `<select data-field="mode" class="${INPUT} mt-1">${option('walk', 'Caminhando', d.mode)}${option('run', 'Correndo', d.mode)}</select>`)}
+          ${label('Ritmo (min por km)', input('pace', 'number', 'min="3" step="0.5"'))}
+          ${label('Meta de km', input('goalKm', 'number', 'min="0" step="0.5" placeholder="Ex: 5"'))}
+          ${label('Tempo livre (min)', input('availableMin', 'number', 'min="0" step="15" placeholder="Ex: 180"'))}
+        </div>
+        ${label('Ponto de partida', `<select data-field="startType" class="${INPUT} mt-1">
+          ${option('hotel', 'Hotel', d.startType)}${option('gps', 'Minha localização atual', d.startType)}
+          ${state.places.map((p) => option(p.id, p.name, d.startType)).join('')}</select>`)}
+        <label class="flex items-center gap-2 text-xs font-semibold text-slate-700"><input data-field="roundTrip" type="checkbox" ${d.roundTrip ? 'checked' : ''} class="w-4 h-4"> Voltar ao ponto de partida no final</label>
+
+        <div id="routeSummary"></div>
+        <div id="routeStops" class="space-y-2"></div>
+        <div>
+          <p class="text-xs font-bold text-slate-700 mb-1">Adicionar parada (mais perto primeiro)</p>
+          <input id="routeSearch" type="search" placeholder="Buscar por nome ou categoria" class="${INPUT}">
+          <div id="routeCandidates" class="mt-2 max-h-72 overflow-y-auto space-y-1.5"></div>
+        </div>
+        <button id="btnSaveRoute" class="${BTN} w-full bg-indigo-600 text-white hover:bg-indigo-700">Salvar roteiro</button>`,
+        () => { rt.draft = null; renderRoutes(); });
+
+      $('routesBody').querySelectorAll('[data-field]').forEach((el) => {
+        el.addEventListener('input', () => {
+          const key = el.dataset.field;
+          d[key] = el.type === 'checkbox' ? el.checked : el.value;
+          if (key === 'mode') {
+            d.pace = PACE[d.mode];
+            d.stops.forEach((s) => { s.minutes = STAY[d.mode]; });
+            renderRouteForm();
+            return;
+          }
+          if (key === 'pace') d.pace = Number(el.value) || PACE[d.mode];
+          if (key === 'startType' && el.value === 'gps') captureGps();
+          refreshDraft();
+        });
+      });
+      $('routeSearch').oninput = renderCandidates;
+      $('btnSaveRoute').onclick = () => {
+        d.name = d.name.trim();
+        if (!d.name || !d.date) return showToast('Preencha o nome e a data.', 'warning');
+        if (!validStops(d).length) return showToast('Adicione pelo menos uma parada.', 'warning');
+        if (!startPoint(d)) return showToast('Defina um ponto de partida válido.', 'warning');
+        d.startTime = d.startTime || '09:00';
+        saveRoute(d);
+        if (!rt.list.some((r) => r.id === d.id)) rt.list.push(d);
+        rt.openId = d.id;
+        rt.draft = null;
+        renderRoutes();
+        if (rt.viewId === d.id) drawRoute();
+      };
+      refreshDraft();
+    }
+
+    function captureGps() {
+      const draft = rt.draft;
+      const fail = () => showToast('Não foi possível obter sua localização.', 'warning');
+      if (!navigator.geolocation) return fail();
+      navigator.geolocation.getCurrentPosition((pos) => {
+        draft.startCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        if (rt.draft === draft) refreshDraft();
+      }, fail, { enableHighAccuracy: true, timeout: 10000 });
+    }
+
+    // Redesenha só as partes que mudam (paradas, resumo e sugestões)
+    function refreshDraft() {
+      const d = rt.draft;
+      d.stops = validStops(d);
+      const small = 'w-9 h-9 rounded-lg bg-slate-100 text-slate-700 font-bold';
+      $('routeStops').innerHTML = d.stops.map((s, i) => `
+        <div class="bg-white rounded-xl border border-slate-200 p-2">
+          <p class="text-xs font-bold text-slate-900">${i + 1}. ${escapeHtml(placeById(s.placeId).name)}</p>
+          <div class="flex items-center justify-between gap-2 mt-1">
+            <label class="text-[11px] text-slate-500">Ficar <input data-stay="${i}" type="number" min="0" step="5" value="${s.minutes}" class="w-16 px-2 py-1 rounded-lg border border-slate-200"> min</label>
+            <div class="flex gap-1">
+              <button data-up="${i}" aria-label="Subir" class="${small}">↑</button>
+              <button data-down="${i}" aria-label="Descer" class="${small}">↓</button>
+              <button data-remove="${i}" aria-label="Remover" class="${small}">✕</button>
+            </div>
+          </div>
+        </div>`).join('') + (d.stops.length > 1 ? `<button id="btnSortStops" class="${BTN} w-full bg-slate-100 text-slate-700">Organizar pelo caminho mais perto</button>` : '');
+
+      const move = (i, j) => {
+        if (j < 0 || j >= d.stops.length) return;
+        [d.stops[i], d.stops[j]] = [d.stops[j], d.stops[i]];
+        refreshDraft();
+      };
+      const each = (attr, fn) => $('routeStops').querySelectorAll(`[data-${attr}]`).forEach((el) => fn(el, Number(el.dataset[attr])));
+      each('up', (el, i) => { el.onclick = () => move(i, i - 1); });
+      each('down', (el, i) => { el.onclick = () => move(i, i + 1); });
+      each('remove', (el, i) => { el.onclick = () => { d.stops.splice(i, 1); refreshDraft(); }; });
+      each('stay', (el, i) => { el.onchange = () => { d.stops[i].minutes = Number(el.value) || 0; refreshSummary(); }; });
+      if ($('btnSortStops')) $('btnSortStops').onclick = () => {
+        const left = [...d.stops];
+        const sorted = [];
+        let from = startPoint(d) || placeById(left[0].placeId);
+        while (left.length) {
+          const dist = (s) => haversineDistanceKm(from.lat, from.lng, placeById(s.placeId).lat, placeById(s.placeId).lng);
+          left.sort((a, b) => dist(a) - dist(b));
+          sorted.push(left.shift());
+          from = placeById(sorted[sorted.length - 1].placeId);
+        }
+        d.stops = sorted;
+        refreshDraft();
+      };
+      renderCandidates();
+      refreshSummary();
+    }
+
+    function renderCandidates() {
+      const d = rt.draft;
+      const q = $('routeSearch').value.trim().toLowerCase();
+      const last = d.stops.length ? placeById(d.stops[d.stops.length - 1].placeId) : startPoint(d);
+      const dist = (p) => (last ? haversineDistanceKm(last.lat, last.lng, p.lat, p.lng) : 0);
+      const items = state.places
+        .filter((p) => p.lat != null && p.id !== d.startType && !d.stops.some((s) => s.placeId === p.id))
+        .filter((p) => `${p.name} ${p.category}`.toLowerCase().includes(q))
+        .sort((a, b) => dist(a) - dist(b));
+      $('routeCandidates').innerHTML = items.map((p) => `
+        <button data-add="${p.id}" class="w-full flex items-center justify-between gap-2 text-left bg-white border border-slate-200 rounded-xl px-2.5 py-2 hover:bg-indigo-50">
+          <span class="min-w-0">
+            <span class="block text-xs font-bold text-slate-900 truncate">${p.priority ? '★ ' : ''}${escapeHtml(p.name)}</span>
+            <span class="block text-[11px] text-slate-500">${escapeHtml(p.category)}${p.visited ? ', já visitado' : ''}${last ? `, ≈ ${formatDistance(dist(p))}` : ''}</span>
+          </span>
+          <span class="text-indigo-600 font-extrabold">+</span>
+        </button>`).join('') || '<p class="text-xs text-slate-400">Nenhum lugar disponível.</p>';
+      $('routeCandidates').querySelectorAll('[data-add]').forEach((b) => {
+        b.onclick = () => {
+          d.stops.push({ placeId: b.dataset.add, minutes: STAY[d.mode], done: false });
+          refreshDraft();
+        };
+      });
+    }
+
+    function refreshSummary() {
+      const d = rt.draft;
+      const points = routePoints(d);
+      const seq = ++rt.seq;
+      clearTimeout(rt.timer);
+      $('routeSummary').innerHTML = summaryHtml(d, estimate(points));
+      rt.timer = setTimeout(async () => {
+        const path = await streetRoute(points);
+        if (seq === rt.seq && rt.draft === d) $('routeSummary').innerHTML = summaryHtml(d, path);
+      }, 700);
+    }
+
+    // ----- Percurso no mapa -----
+    function viewRoute(id) {
+      rt.viewId = id;
+      $('detailPanel').classList.add('hidden');
+      state.selectedPlaceId = null;
+      if (window.innerWidth < 1024) hideRoutes();
+      renderPlaceMarkers();
+      drawRoute(true);
+    }
+
+    async function drawRoute(fit = false) {
+      const route = rt.list.find((r) => r.id === rt.viewId);
+      if (!route) return;
+      const points = routePoints(route);
+      const path = await streetRoute(points);
+      if (rt.viewId !== route.id) return;
+      if (rt.layer) map.removeLayer(rt.layer);
+      rt.layer = L.layerGroup().addTo(map);
+      if (points.length > 1) {
+        L.polyline(path.line, { color: '#ffffff', weight: 9 }).addTo(rt.layer);
+        L.polyline(path.line, { color: '#4f46e5', weight: 5, dashArray: path.real ? null : '8 8' }).addTo(rt.layer);
+      }
+      const pin = (text, color) => L.divIcon({ html: `<div class="custom-pin" style="background:${color};font-weight:800">${text}</div>`, className: '', iconSize: [34, 34], iconAnchor: [17, 17] });
+      const start = startPoint(route);
+      if (start && route.startType !== 'hotel') L.marker([start.lat, start.lng], { icon: pin('▶', '#0f172a') }).addTo(rt.layer);
+      validStops(route).forEach((s, i) => {
+        const p = placeById(s.placeId);
+        L.marker([p.lat, p.lng], { icon: pin(s.done ? '✓' : i + 1, s.done ? '#059669' : '#4f46e5'), title: p.name })
+          .addTo(rt.layer).on('click', () => selectPlace(p.id));
+      });
+      $('routeBannerText').textContent = `${route.name}: ${formatDistance(summarize(route, path).km)}`;
+      $('routeBanner').classList.remove('hidden');
+      if (fit && points.length) map.fitBounds(L.latLngBounds(path.line), { padding: [60, 60], maxZoom: 16 });
+    }
+
+    function closeRouteView() {
+      rt.viewId = null;
+      if (rt.layer) map.removeLayer(rt.layer);
+      rt.layer = null;
+      $('routeBanner').classList.add('hidden');
+      renderPlaceMarkers();
+    }
+
+    function bindRouteEvents() {
+      $('btnRoutes').onclick = openRoutes;
+      $('tabRoutes').onclick = openRoutes;
+      $('btnCloseRoutes').onclick = hideRoutes;
+      $('btnRouteBack').onclick = () => { rt.openId = rt.viewId; openRoutes(); };
+      $('btnRouteClose').onclick = closeRouteView;
+      ['tabMap', 'tabList', 'tabAdd', 'tabHotel'].forEach((id) => $(id).addEventListener('click', hideRoutes));
+    }
+
+    // =========================================================================
     // 10. BOOTSTRAP
     // =========================================================================
    // =========================================================================
@@ -2208,6 +2712,11 @@
         unsubscribeHotel = null;
       }
 
+      if (rt.unsubscribe) {
+        rt.unsubscribe();
+        rt.unsubscribe = null;
+      }
+
       plannerInitialized = false;
     }
 
@@ -2224,6 +2733,7 @@
           initMap();
           populateCategorySelect();
           bindEvents();
+          bindRouteEvents();
 
           interfaceInitialized = true;
         }
@@ -2276,6 +2786,8 @@
           state.hotel = hotel;
           renderAll();
         });
+
+        listenRoutes();
 
         plannerInitialized = true;
 
